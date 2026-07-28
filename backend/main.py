@@ -92,33 +92,34 @@ async def judge_search_needed(messages: list[dict], client: httpx.AsyncClient) -
     return {"need_search": False, "keywords": ""}
 
 
-async def fetch_google_search(keywords: str, client: httpx.AsyncClient) -> list[dict]:
-    url = f"https://www.google.com/s?wd={quote_plus(keywords)}"
+async def fetch_search_results(keywords: str, client: httpx.AsyncClient) -> list[dict]:
+    url = f"https://html.duckduckgo.com/html/?q={quote_plus(keywords)}"
     try:
         resp = await client.get(url, headers={
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         })
         if resp.status_code != 200:
-            logger.error(f"Google search failed: {resp.status_code}")
+            logger.error(f"Search failed: {resp.status_code}")
             return []
-        return parse_google_results(resp.text)
+        return parse_search_results(resp.text)
     except Exception as e:
-        logger.error(f"Google search error: {e}")
+        logger.error(f"Search error: {e}")
         return []
 
 
-def parse_google_results(html: str) -> list[dict]:
+def parse_search_results(html: str) -> list[dict]:
     results = []
-    blocks = re.findall(r'<div class="[^"]*"[^>]*>.*?<a href="(/url\?q=[^"]+)"[^>]*>.*?<h3[^>]*>(.*?)</h3>.*?<span[^>]*>(.*?)</span>', html, re.DOTALL)
-    for link, title, snippet in blocks[:10]:
-        url_match = re.search(r'/url\?q=([^&]+)', link)
-        if url_match:
-            url = url_match.group(1)
-        else:
-            url = link
+    blocks = re.findall(
+        r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?class="result__snippet"[^>]*>(.*?)</span>',
+        html, re.DOTALL
+    )
+    for raw_url, title, snippet in blocks[:10]:
         title = re.sub(r'<[^>]+>', '', title).strip()
         snippet = re.sub(r'<[^>]+>', '', snippet).strip()
+        url_match = re.search(r'uddg=([^&]+)', raw_url)
+        from urllib.parse import unquote
+        url = unquote(url_match.group(1)) if url_match else raw_url
         if title:
             results.append({"title": title, "url": url, "snippet": snippet})
     return results
@@ -214,7 +215,7 @@ async def chat(req: ChatRequest):
             # Step 2: Perform Google search
             yield f"data: {json.dumps({'type': 'status', 'content': f'正在搜索: {keywords}...'})}\n\n"
 
-            search_results = await fetch_google_search(keywords, client)
+            search_results = await fetch_search_results(keywords, client)
             logger.info(f"Got {len(search_results)} search results")
 
             if not search_results:
