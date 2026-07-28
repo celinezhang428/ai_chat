@@ -65,33 +65,6 @@ async def call_deepseek(api_messages: list[dict], stream: bool = False, client: 
         return await c.request(**kwargs)
 
 
-async def judge_search_needed(messages: list[dict], client: httpx.AsyncClient) -> dict:
-    judge_messages = [
-        {"role": "system", "content": (
-            "你是一个判断助手。根据用户的对话内容，判断是否需要上网搜索实时信息来回答。\n"
-            "如果用户的提问涉及以下内容，请返回需要搜索：\n"
-            "- 最新的新闻、事件、数据\n"
-            "- 实时信息（天气、股价、赛果等）\n"
-            "- 可能过时的知识（新发布的产品、政策变化等）\n"
-            "请严格按以下 JSON 格式返回（不要返回其他内容）：\n"
-            '{"need_search": true, "keywords": "搜索关键词"} 或 {"need_search": false, "keywords": ""}'
-        )},
-        *messages,
-    ]
-    resp = await call_deepseek(judge_messages, stream=False, client=client)
-    if resp.status_code != 200:
-        return {"need_search": False, "keywords": ""}
-    data = resp.json()
-    content = data["choices"][0]["message"]["content"].strip()
-    try:
-        match = re.search(r'\{[^}]+\}', content)
-        if match:
-            return json.loads(match.group())
-    except json.JSONDecodeError:
-        pass
-    return {"need_search": False, "keywords": ""}
-
-
 async def fetch_search_results(keywords: str, client: httpx.AsyncClient) -> list[dict]:
     url = f"https://html.duckduckgo.com/html/?q={quote_plus(keywords)}"
     try:
@@ -192,41 +165,23 @@ async def chat(req: ChatRequest):
                 yield chunk
             return
 
-        # Web search flow
+        # Web search flow — always search when checkbox is checked
         async with httpx.AsyncClient(timeout=120) as client:
-            # Step 1: Ask LLM if search is needed
-            yield f"data: {json.dumps({'type': 'status', 'content': '正在判断是否需要搜索...'})}\n\n"
-
             chat_history = [{"role": m.role, "content": m.content} for m in req.messages]
-            judge_result = await judge_search_needed(chat_history, client)
-            need_search = judge_result.get("need_search", False)
-            keywords = judge_result.get("keywords", "")
 
-            logger.info(f"Search judge: need_search={need_search}, keywords={keywords}")
+            last_user_msg = next((m["content"] for m in reversed(chat_history) if m["role"] == "user"), "")
+            keywords = last_user_msg[:100]
 
-            if not need_search:
-                api_messages = [{"role": m.role, "content": m.content} for m in req.messages]
-                if api_messages and api_messages[0]["role"] != "system":
-                    api_messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
-                async for chunk in stream_deepseek(api_messages):
-                    yield chunk
-                return
-
-            # Step 2: Perform Google search
             yield f"data: {json.dumps({'type': 'status', 'content': f'正在搜索: {keywords}...'})}\n\n"
 
             search_results = await fetch_search_results(keywords, client)
             logger.info(f"Got {len(search_results)} search results")
 
             if not search_results:
-                api_messages = [{"role": m.role, "content": m.content} for m in req.messages]
-                if api_messages and api_messages[0]["role"] != "system":
-                    api_messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
-                async for chunk in stream_deepseek(api_messages):
-                    yield chunk
+                yield f"data: {json.dumps({'type': 'content', 'content': f'搜索失败，无法获取 "{keywords}" 的搜索结果。'})}\n\n"
+                yield "data: [DONE]\n\n"
                 return
 
-            # Step 3: Build context and stream final answer
             yield f"data: {json.dumps({'type': 'status', 'content': '搜索完成，正在生成回答...'})}\n\n"
 
             context = "\n\n".join(
