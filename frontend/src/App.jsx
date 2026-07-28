@@ -26,10 +26,15 @@ export default function App() {
     setMessages((prev) => [...prev, userMsg, aiMsg]);
 
     try {
+      const apiMessages = messages
+        .filter((m) => m.content)
+        .map((m) => ({ role: m.role, content: m.content }));
+      apiMessages.push({ role: "user", content: text });
+
       const resp = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ messages: apiMessages }),
       });
 
       const reader = resp.body.getReader();

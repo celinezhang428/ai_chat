@@ -28,13 +28,18 @@ DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 MODEL = "deepseek-v4-flash"
 
 
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
 class ChatRequest(BaseModel):
-    message: str
+    messages: list[ChatMessage]
 
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
-    logger.info(f"Chat request: {req.message[:50]}...")
+    logger.info(f"Chat request: {len(req.messages)} messages")
     logger.info(f"API key configured: {bool(DEEPSEEK_API_KEY)}")
 
     async def stream():
@@ -43,6 +48,8 @@ async def chat(req: ChatRequest):
             yield f"data: {err}\n\n"
             yield "data: [DONE]\n\n"
             return
+
+        api_messages = [{"role": m.role, "content": m.content} for m in req.messages]
 
         async with httpx.AsyncClient(timeout=120) as client:
             try:
@@ -55,7 +62,7 @@ async def chat(req: ChatRequest):
                     },
                     json={
                         "model": MODEL,
-                        "messages": [{"role": "user", "content": req.message}],
+                        "messages": api_messages,
                         "stream": True,
                     },
                 ) as resp:
