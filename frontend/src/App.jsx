@@ -1,9 +1,15 @@
 import { useState, useRef, useEffect } from "react";
 
+const ROLE_KEY = "deepseek-chat-role";
+const DEFAULT_ROLE = "你是一个有帮助的AI助手。";
+
 export default function App() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [role, setRole] = useState(() => localStorage.getItem(ROLE_KEY) || DEFAULT_ROLE);
+  const [roleDraft, setRoleDraft] = useState(role);
+  const [showRoleEditor, setShowRoleEditor] = useState(false);
   const loadingRef = useRef(false);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -11,6 +17,19 @@ export default function App() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  const saveRole = () => {
+    const trimmed = roleDraft.trim();
+    const val = trimmed || DEFAULT_ROLE;
+    setRole(val);
+    localStorage.setItem(ROLE_KEY, val);
+    setShowRoleEditor(false);
+  };
+
+  const openRoleEditor = () => {
+    setRoleDraft(role);
+    setShowRoleEditor(true);
+  };
 
   const send = async () => {
     const text = input.trim();
@@ -26,9 +45,10 @@ export default function App() {
     setMessages((prev) => [...prev, userMsg, aiMsg]);
 
     try {
-      const apiMessages = messages
-        .filter((m) => m.content)
-        .map((m) => ({ role: m.role, content: m.content }));
+      const apiMessages = [{ role: "system", content: role }];
+      for (const m of messages) {
+        if (m.content) apiMessages.push({ role: m.role, content: m.content });
+      }
       apiMessages.push({ role: "user", content: text });
 
       const resp = await fetch("/api/chat", {
@@ -100,7 +120,40 @@ export default function App() {
     <div className="app">
       <header className="header">
         <h1>DeepSeek Chat</h1>
+        <button className="role-btn" onClick={openRoleEditor} title="编辑角色设定">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+            <circle cx="12" cy="7" r="4"/>
+          </svg>
+        </button>
       </header>
+
+      {showRoleEditor && (
+        <div className="modal-overlay" onClick={() => setShowRoleEditor(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>角色设定</h2>
+              <button className="modal-close" onClick={() => setShowRoleEditor(false)}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+            <p className="modal-desc">设定 AI 的角色和行为方式，作为系统提示词在每次对话中发送。</p>
+            <textarea
+              className="modal-textarea"
+              value={roleDraft}
+              onChange={(e) => setRoleDraft(e.target.value)}
+              placeholder="例如：你是一位专业的Python编程老师，用简洁易懂的方式解答问题。"
+              rows={6}
+            />
+            <div className="modal-actions">
+              <button className="modal-btn secondary" onClick={() => setShowRoleEditor(false)}>取消</button>
+              <button className="modal-btn primary" onClick={saveRole}>保存</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="messages">
         {messages.length === 0 && (
