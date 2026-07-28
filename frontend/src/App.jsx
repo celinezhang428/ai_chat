@@ -7,6 +7,8 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [webSearch, setWebSearch] = useState(false);
+  const [searchStatus, setSearchStatus] = useState("");
   const [role, setRole] = useState(() => localStorage.getItem(ROLE_KEY) || DEFAULT_ROLE);
   const [roleDraft, setRoleDraft] = useState(role);
   const [showRoleEditor, setShowRoleEditor] = useState(false);
@@ -16,7 +18,7 @@ export default function App() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, searchStatus]);
 
   const saveRole = () => {
     const trimmed = roleDraft.trim();
@@ -36,6 +38,7 @@ export default function App() {
     if (!text || loadingRef.current) return;
     loadingRef.current = true;
     setLoading(true);
+    setSearchStatus("");
 
     setInput("");
 
@@ -54,7 +57,7 @@ export default function App() {
       const resp = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: apiMessages }),
+        body: JSON.stringify({ messages: apiMessages, web_search: webSearch }),
       });
 
       const reader = resp.body.getReader();
@@ -76,6 +79,11 @@ export default function App() {
 
           try {
             const parsed = JSON.parse(data);
+            if (parsed.type === "status") {
+              setSearchStatus(parsed.content);
+              continue;
+            }
+            setSearchStatus("");
             setMessages((prev) => {
               const updated = prev.map((msg, i) => {
                 if (i !== prev.length - 1) return msg;
@@ -105,6 +113,7 @@ export default function App() {
     } finally {
       loadingRef.current = false;
       setLoading(false);
+      setSearchStatus("");
       inputRef.current?.focus();
     }
   };
@@ -183,22 +192,43 @@ export default function App() {
             </div>
           </div>
         ))}
+        {searchStatus && (
+          <div className="search-status">
+            <span className="search-spinner" />
+            {searchStatus}
+          </div>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
       <div className="input-area">
-        <textarea
-          ref={inputRef}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
-          rows={1}
-          disabled={loading}
-        />
-        <button onClick={send} disabled={loading || !input.trim()}>
-          {loading ? "发送中" : "发送"}
-        </button>
+        <div className="input-row">
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
+            rows={1}
+            disabled={loading}
+          />
+          <button onClick={send} disabled={loading || !input.trim()}>
+            {loading ? "发送中" : "发送"}
+          </button>
+        </div>
+        <label className={`search-toggle ${webSearch ? "active" : ""}`}>
+          <input
+            type="checkbox"
+            checked={webSearch}
+            onChange={(e) => setWebSearch(e.target.checked)}
+          />
+          <span className="toggle-track">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+          </span>
+          <span className="toggle-label">网络搜索</span>
+        </label>
       </div>
     </div>
   );
